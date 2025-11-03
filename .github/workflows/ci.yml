@@ -1,0 +1,57 @@
+name: Iris Model CI
+
+on:
+  push:
+    branches: [ dev ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  test-and-report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+
+      - name: Install Python, MLflow, CML, and System Dependencies
+        run: |
+          # Add mlflow to the pip install
+          pip install -r requirements.txt mlflow
+          npm i -g @dvcorg/cml
+          npm install -g vega-cli vega-lite
+          sudo apt-get update && sudo apt-get install -y \
+            libcairo2-dev libfontconfig-dev libgif-dev \
+            libjpeg-dev libpango1.0-dev librsvg2-dev
+
+      - name: Authenticate to GCP
+        uses: 'google-github-actions/auth@v1'
+        with:
+          credentials_json: '${{ secrets.GGCP_SA_KEY }}' # Ensure this secret name matches yours
+
+      - name: Pull DVC data (Model is no longer tracked)
+        run: dvc pull data/iris.csv.dvc
+
+      - name: Run Pytest and Create CML Report
+        env:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          # Set the MLFLOW_TRACKING_URI for the test script
+          # It connects to your server using the GitHub secret
+          MLFLOW_TRACKING_URI: http://${{ secrets.MLFLOW_SERVER_IP }}:5000
+        run: |
+          pytest > report.txt
+          cat report.txt
+          npx cml comment create --headline "## Pytest Sanity Check" report.txt
